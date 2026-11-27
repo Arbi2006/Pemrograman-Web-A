@@ -1,115 +1,162 @@
 <?php
 
-require_once ROOT_PATH . '/app/core/Model.php';
+declare(strict_types=1);
 
 class Item extends Model
 {
-    public function getAll(string $keyword = '', int $page = 1, int $limit = 10): array
-    {
-        $offset = ($page - 1) * $limit;
+    protected string $table = 'items';
 
-        $sql = 'SELECT items.*, categories.name AS category_name
-                FROM items
-                LEFT JOIN categories ON items.category_id = categories.id
-                WHERE items.name LIKE :keyword
-                   OR items.code LIKE :keyword
-                ORDER BY items.id DESC
-                LIMIT :limit OFFSET :offset';
-
-        $stmt = $this->db->prepare($sql);
-        $stmt->bindValue(':keyword', '%' . $keyword . '%', PDO::PARAM_STR);
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-        $stmt->execute();
-
-        return $stmt->fetchAll();
-    }
-
-    public function countAll(string $keyword = ''): int
-    {
-       $sql = 'SELECT COUNT(*) FROM items
-            WHERE name LIKE :name_keyword
-               OR code LIKE :code_keyword';
-
-    $stmt = $this->db->prepare($sql);
-
-    $search = '%' . $keyword . '%';
-
-    $stmt->execute([
-        'name_keyword' => $search,
-        'code_keyword' => $search
-    ]);
-
-    return (int) $stmt->fetchColumn();
-    }
-
-    public function findById(int $id): ?array
+    public function find(int $id): array|false
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM items WHERE id = :id'
+            'SELECT i.*, c.name AS category_name
+             FROM items i
+             LEFT JOIN categories c ON i.category_id = c.id
+             WHERE i.id = :id
+             LIMIT 1'
         );
+        $stmt->execute([':id' => $id]);
+        return $stmt->fetch();
+    }
 
-        $stmt->execute(['id' => $id]);
-        $item = $stmt->fetch();
+    public function generateCode(): string
+    {
+        $sql = "SELECT MAX(CAST(SUBSTRING(code, 4) AS UNSIGNED))
+                FROM items
+                WHERE code LIKE 'ITM%'";
+        $max = $this->db->query($sql)->fetchColumn();
+        $next = ($max ? (int) $max : 0) + 1;
 
-        return $item ?: null;
+        return 'ITM' . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
     }
 
     public function create(array $data): bool
     {
-        $sql = 'INSERT INTO items
-                (code, name, category_id, quantity, unit, price, entry_date, description)
-                VALUES
-                (:code, :name, :category_id, :quantity, :unit, :price, :entry_date, :description)';
-
-        $stmt = $this->db->prepare($sql);
-
+        $stmt = $this->db->prepare(
+            'INSERT INTO items (code, name, category_id, quantity, unit, price, entry_date, description)
+             VALUES (:code, :name, :category_id, :quantity, :unit, :price, :entry_date, :description)'
+        );
         return $stmt->execute([
-            'code' => $data['code'],
-            'name' => $data['name'],
-            'category_id' => $data['category_id'] ?: null,
-            'quantity' => $data['quantity'],
-            'unit' => $data['unit'],
-            'price' => $data['price'],
-            'entry_date' => $data['entry_date'] ?: null,
-            'description' => $data['description'] ?: null
+            ':code' => $data['code'],
+            ':name' => $data['name'],
+            ':category_id' => $data['category_id'],
+            ':quantity' => (int) $data['quantity'],
+            ':unit' => $data['unit'],
+            ':price' => (float) $data['price'],
+            ':entry_date' => $data['entry_date'],
+            ':description' => $data['description'] ?? '',
         ]);
     }
 
     public function update(int $id, array $data): bool
     {
-        $sql = 'UPDATE items SET
-                    code = :code,
-                    name = :name,
-                    category_id = :category_id,
-                    quantity = :quantity,
-                    unit = :unit,
-                    price = :price,
-                    entry_date = :entry_date,
-                    description = :description
-                WHERE id = :id';
-
-        $stmt = $this->db->prepare($sql);
-
+        $stmt = $this->db->prepare(
+            'UPDATE items
+             SET code = :code,
+                 name = :name,
+                 category_id = :category_id,
+                 quantity = :quantity,
+                 unit = :unit,
+                 price = :price,
+                 entry_date = :entry_date,
+                 description = :description
+             WHERE id = :id'
+        );
         return $stmt->execute([
-            'id' => $id,
-            'code' => $data['code'],
-            'name' => $data['name'],
-            'category_id' => $data['category_id'] ?: null,
-            'quantity' => $data['quantity'],
-            'unit' => $data['unit'],
-            'price' => $data['price'],
-            'entry_date' => $data['entry_date'] ?: null,
-            'description' => $data['description'] ?: null
+            ':id' => $id,
+            ':code' => $data['code'],
+            ':name' => $data['name'],
+            ':category_id' => $data['category_id'],
+            ':quantity' => (int) $data['quantity'],
+            ':unit' => $data['unit'],
+            ':price' => (float) $data['price'],
+            ':entry_date' => $data['entry_date'],
+            ':description' => $data['description'] ?? '',
         ]);
     }
 
-    public function delete(int $id): bool
+    public function paginate(int $limit = 10, int $page = 1, string $search = '', string $categoryId = ''): array
     {
-        $stmt = $this->db->prepare(
-            'DELETE FROM items WHERE id = :id'
-        );
+        $limit = max(1, $limit);
+        $page = max(1, $page);
+        $offset = ($page - 1) * $limit;
 
-        return $stmt->execute(['id' => $id]);
+        $where = [];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = '(i.code LIKE :search OR i.name LIKE :search OR c.name LIKE :search)';
+            $params[':search'] = '%' . $search . '%';
+        }
+
+        if ($categoryId !== '') {
+            $where[] = 'i.category_id = :category_id';
+            $params[':category_id'] = (int) $categoryId;
+        }
+
+        $whereSql = !empty($where) ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $countStmt = $this->db->prepare(
+            "SELECT COUNT(*)
+             FROM items i
+             LEFT JOIN categories c ON i.category_id = c.id
+             {$whereSql}"
+        );
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        $stmt = $this->db->prepare(
+            "SELECT i.*, c.name AS category_name
+             FROM items i
+             LEFT JOIN categories c ON i.category_id = c.id
+             {$whereSql}
+             ORDER BY i.id DESC
+             LIMIT {$limit} OFFSET {$offset}"
+        );
+        $stmt->execute($params);
+
+        return [
+            'data' => $stmt->fetchAll(),
+            'current_page' => $page,
+            'total_pages' => (int) ceil($total / $limit),
+            'total_data' => $total,
+        ];
+    }
+
+    public function totalItems(): int
+    {
+        return (int) $this->db->query('SELECT COUNT(*) FROM items')->fetchColumn();
+    }
+
+    public function totalStock(): int
+    {
+        return (int) $this->db->query('SELECT COALESCE(SUM(quantity), 0) FROM items')->fetchColumn();
+    }
+
+    public function totalAssetValue(): float
+    {
+        return (float) $this->db->query('SELECT COALESCE(SUM(quantity * price), 0) FROM items')->fetchColumn();
+    }
+
+    public function lowStockCount(int $threshold = 5): int
+    {
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM items WHERE quantity <= :threshold');
+        $stmt->execute([':threshold' => $threshold]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function lowStockItems(int $threshold = 5, int $limit = 10): array
+    {
+        $limit = max(1, $limit);
+        $stmt = $this->db->prepare(
+            "SELECT i.*, c.name AS category_name
+             FROM items i
+             LEFT JOIN categories c ON i.category_id = c.id
+             WHERE i.quantity <= :threshold
+             ORDER BY i.quantity ASC, i.id ASC
+             LIMIT {$limit}"
+        );
+        $stmt->execute([':threshold' => $threshold]);
+        return $stmt->fetchAll();
     }
 }

@@ -1,5 +1,7 @@
+<?php
 
-</main>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+declare(strict_types=1);
+?>
+</div>
 </body>
 </html>

@@ -1,28 +1,39 @@
 <?php
 
-require_once ROOT_PATH . '/app/core/Model.php';
+declare(strict_types=1);
 
 class Category extends Model
 {
-    public function getAll(): array
-    {
-        $stmt = $this->db->query(
-            'SELECT * FROM categories ORDER BY id DESC'
-        );
+    protected string $table = 'categories';
 
-        return $stmt->fetchAll();
+    public function all(): array
+    {
+        $sql = 'SELECT c.*, (SELECT COUNT(*) FROM items i WHERE i.category_id = c.id) AS item_count
+                FROM categories c
+                ORDER BY c.name ASC, c.id ASC';
+        return $this->db->query($sql)->fetchAll();
     }
 
-    public function findById(int $id): ?array
+    public function create(array $data): bool
     {
         $stmt = $this->db->prepare(
-            'SELECT * FROM categories WHERE id = :id'
+            'INSERT INTO categories (name, description) VALUES (:name, :description)'
         );
+        return $stmt->execute([
+            ':name' => $data['name'],
+            ':description' => $data['description'] ?? '',
+        ]);
+    }
 
-        $stmt->execute(['id' => $id]);
-
-        $category = $stmt->fetch();
-
-        return $category ?: null;
+    public function update(int $id, array $data): bool
+    {
+        $stmt = $this->db->prepare(
+            'UPDATE categories SET name = :name, description = :description WHERE id = :id'
+        );
+        return $stmt->execute([
+            ':id' => $id,
+            ':name' => $data['name'],
+            ':description' => $data['description'] ?? '',
+        ]);
     }
 }

@@ -1,90 +1,83 @@
-<?php require ROOT_PATH . '/app/views/layouts/header.php'; ?>
+<?php
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h2>Data Barang</h2>
-    <a href="<?= e(base_url()) ?>" class="btn btn-outline-secondary">
-        Kembali ke Dashboard
-    </a>
-</div>
+declare(strict_types=1);
 
-<div class="card shadow-sm">
-    <div class="card-body">
-
-        <form method="GET" action="<?= e(base_url('items')) ?>" class="row g-2 mb-3">
-            <div class="col-md-8">
-                <input
-                    type="text"
-                    name="search"
-                    class="form-control"
-                    placeholder="Cari kode atau nama barang..."
-                    value="<?= e($keyword) ?>"
-                >
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-primary">
-                    Cari
-                </button>
-                <a href="<?= e(base_url('items')) ?>" class="btn btn-secondary">
-                    Reset
-                </a>
-            </div>
-        </form>
-
-        <div class="table-responsive">
-            <table class="table table-bordered table-striped align-middle">
-                <thead class="table-dark">
-                    <tr>
-                        <th>No.</th>
-                        <th>Kode</th>
-                        <th>Nama Barang</th>
-                        <th>Kategori</th>
-                        <th>Stok</th>
-                        <th>Satuan</th>
-                        <th>Harga</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($items)): ?>
-                        <tr>
-                            <td colspan="7" class="text-center">
-                                Data barang tidak ditemukan.
-                            </td>
-                        </tr>
-                    <?php else: ?>
-                        <?php foreach ($items as $index => $item): ?>
-                            <tr>
-                                <td><?= (($page - 1) * 10) + $index + 1 ?></td>
-                                <td><?= e($item['code']) ?></td>
-                                <td><?= e($item['name']) ?></td>
-                                <td><?= e($item['category_name'] ?? '-') ?></td>
-                                <td><?= e($item['quantity']) ?></td>
-                                <td><?= e($item['unit']) ?></td>
-                                <td><?= e(rupiah($item['price'])) ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
-        </div>
-
-        <?php if ($totalPages > 1): ?>
-            <nav>
-                <ul class="pagination">
-                    <?php for ($i = 1; $i <= $totalPages; $i++): ?>
-                        <li class="page-item <?= $i === $page ? 'active' : '' ?>">
-                            <a
-                                class="page-link"
-                                href="<?= e(base_url('items')) ?>?search=<?= urlencode($keyword) ?>&page=<?= $i ?>"
-                            >
-                                <?= $i ?>
-                            </a>
-                        </li>
-                    <?php endfor; ?>
-                </ul>
-            </nav>
-        <?php endif; ?>
-
+require ROOT_PATH . '/app/views/layouts/header.php';
+?>
+<div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0;">Data Barang</h2>
+        <a href="<?= e(base_url('items/create')) ?>" class="btn btn-primary">+ Tambah Barang</a>
     </div>
-</div>
 
-<?php require ROOT_PATH . '/app/views/layouts/footer.php'; ?>
+    <form action="<?= e(base_url('items')) ?>" method="GET" class="filter-row" style="margin-top:14px;">
+        <input type="text" name="q" placeholder="Cari kode / nama / kategori..." value="<?= e($search ?? '') ?>">
+        <select name="category_id">
+            <option value="">Semua Kategori</option>
+            <?php foreach (($categories ?? []) as $cat): ?>
+                <option value="<?= e($cat['id']) ?>" <?= (string) ($categoryId ?? '') === (string) $cat['id'] ? 'selected' : '' ?>>
+                    <?= e($cat['name']) ?>
+                </option>
+            <?php endforeach; ?>
+        </select>
+        <button type="submit" class="btn">Filter</button>
+        <a href="<?= e(base_url('items')) ?>" class="btn">Reset</a>
+    </form>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Kode</th>
+                <th>Nama Barang</th>
+                <th>Kategori</th>
+                <th>Stok</th>
+                <th>Satuan</th>
+                <th>Harga</th>
+                <th>Tgl Masuk</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+        <?php if (empty($items)): ?>
+            <tr><td colspan="8">Data barang tidak ditemukan.</td></tr>
+        <?php else: ?>
+            <?php foreach ($items as $item): ?>
+                <tr>
+                    <td><?= e($item['code']) ?></td>
+                    <td><?= e($item['name']) ?></td>
+                    <td><?= e($item['category_name'] ?? '-') ?></td>
+                    <td><?= e($item['quantity']) ?></td>
+                    <td><?= e($item['unit']) ?></td>
+                    <td><?= e(rupiah($item['price'])) ?></td>
+                    <td><?= e($item['entry_date']) ?></td>
+                    <td>
+                        <a href="<?= e(base_url('items/edit/' . $item['id'])) ?>" class="btn btn-sm">Edit</a>
+                        <form action="<?= e(base_url('items/delete/' . $item['id'])) ?>" method="POST" style="display:inline;" onsubmit="return confirm('Hapus barang ini?');">
+                            <button type="submit" class="btn btn-sm btn-danger">Hapus</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+        <?php endif; ?>
+        </tbody>
+    </table>
+
+    <?php if (($totalPages ?? 1) > 1): ?>
+        <div class="pagination">
+            <?php for ($p = 1; $p <= (int) $totalPages; $p++): ?>
+                <?php
+                $query = http_build_query([
+                    'page' => $p,
+                    'q' => $search ?? '',
+                    'category_id' => $categoryId ?? '',
+                ]);
+                ?>
+                <a href="<?= e(base_url('items?' . $query)) ?>" class="btn btn-sm <?= ($currentPage ?? 1) === $p ? 'btn-primary' : '' ?>">
+                    <?= $p ?>
+                </a>
+            <?php endfor; ?>
+        </div>
+    <?php endif; ?>
+</div>
+<?php
+require ROOT_PATH . '/app/views/layouts/footer.php';
